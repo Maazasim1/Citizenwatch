@@ -1,0 +1,188 @@
+'use client';
+
+import { useState } from 'react';
+import { ShieldAlert, MapPin, Camera, Send, CheckCircle } from 'lucide-react';
+import Link from 'next/link';
+import Navbar from '../../components/Navbar';
+
+const crimeTypes = [
+    'ARMED_ROBBERY',
+    'VEHICLE_CRIME',
+    'VANDALISM',
+    'ASSAULT',
+    'THEFT',
+    'OTHER',
+];
+
+export default function ReportPage() {
+    const [form, setForm] = useState({ title: '', description: '', type: '', latitude: '', longitude: '' });
+    const [submitted, setSubmitted] = useState(false);
+    const [locating, setLocating] = useState(false);
+    const [loading, setLoading] = useState(false);
+
+    const getLocation = () => {
+        setLocating(true);
+        navigator.geolocation.getCurrentPosition(
+            (pos) => {
+                setForm((f) => ({ ...f, latitude: pos.coords.latitude.toString(), longitude: pos.coords.longitude.toString() }));
+                setLocating(false);
+            },
+            () => {
+                // Default to Karachi center if denied
+                setForm((f) => ({ ...f, latitude: '24.8607', longitude: '67.0011' }));
+                setLocating(false);
+            }
+        );
+    };
+
+    const handleSubmit = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setLoading(true);
+        try {
+            const res = await fetch('http://localhost:3001/api/reports/anonymous', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    title: form.title,
+                    description: form.description,
+                    type: form.type,
+                    latitude: parseFloat(form.latitude),
+                    longitude: parseFloat(form.longitude),
+                }),
+            });
+            if (res.ok) setSubmitted(true);
+        } catch {
+            /* handle error */
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    if (submitted) {
+        return (
+            <div className="min-h-screen bg-slate-950 flex items-center justify-center font-sans">
+                <div className="text-center max-w-sm px-4">
+                    <div className="w-20 h-20 rounded-full bg-green-500/10 border border-green-500/30 flex items-center justify-center mx-auto mb-6">
+                        <CheckCircle className="w-10 h-10 text-green-400" />
+                    </div>
+                    <h2 className="text-2xl font-bold text-slate-100 mb-3">Report Submitted</h2>
+                    <p className="text-slate-400 text-sm mb-8 leading-relaxed">
+                        Your report has been submitted and is awaiting moderator review. Thank you for helping keep the community safe.
+                    </p>
+                    <Link href="/" className="bg-rose-600 hover:bg-rose-500 text-white px-8 py-3 rounded-xl font-semibold text-sm transition-all active:scale-95 shadow-lg shadow-rose-600/20">
+                        Back to Map
+                    </Link>
+                </div>
+            </div>
+        );
+    }
+
+    return (
+        <div className="min-h-screen bg-slate-950 text-slate-100 font-sans">
+            <Navbar />
+
+            <main className="max-w-xl mx-auto px-4 py-12">
+                <div className="mb-8">
+                    <h1 className="text-3xl font-bold mb-2">Submit a Report</h1>
+                    <p className="text-slate-400">All reports are reviewed by a moderator before being published. You can report anonymously.</p>
+                </div>
+
+                <form onSubmit={handleSubmit} className="space-y-5">
+                    {/* Title */}
+                    <div>
+                        <label className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-2 block">Incident Title</label>
+                        <input
+                            type="text"
+                            placeholder="Brief summary of the incident..."
+                            value={form.title}
+                            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                            required
+                            className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 transition-colors"
+                        />
+                    </div>
+
+                    {/* Type */}
+                    <div>
+                        <label className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-2 block">Crime Type</label>
+                        <select
+                            value={form.type}
+                            onChange={(e) => setForm((f) => ({ ...f, type: e.target.value }))}
+                            required
+                            className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 focus:outline-none focus:border-indigo-500 transition-colors appearance-none"
+                        >
+                            <option value="" disabled>Select crime type...</option>
+                            {crimeTypes.map((t) => (
+                                <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>
+                            ))}
+                        </select>
+                    </div>
+
+                    {/* Description */}
+                    <div>
+                        <label className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-2 block">Description</label>
+                        <textarea
+                            placeholder="Describe what happened, suspect descriptions, direction of travel..."
+                            value={form.description}
+                            onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                            required
+                            rows={4}
+                            className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 transition-colors resize-none"
+                        />
+                    </div>
+
+                    {/* Location */}
+                    <div>
+                        <label className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-2 block">Incident Location</label>
+                        <div className="flex gap-3">
+                            <input
+                                type="text"
+                                placeholder="Latitude"
+                                value={form.latitude}
+                                onChange={(e) => setForm((f) => ({ ...f, latitude: e.target.value }))}
+                                required
+                                className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
+                            />
+                            <input
+                                type="text"
+                                placeholder="Longitude"
+                                value={form.longitude}
+                                onChange={(e) => setForm((f) => ({ ...f, longitude: e.target.value }))}
+                                required
+                                className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 font-mono"
+                            />
+                            <button
+                                type="button"
+                                onClick={getLocation}
+                                disabled={locating}
+                                className="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white px-4 py-3 rounded-xl text-sm transition-colors flex items-center gap-2 disabled:opacity-50"
+                            >
+                                <MapPin className="w-4 h-4" />
+                                {locating ? '...' : 'Use GPS'}
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Evidence Upload placeholder */}
+                    <div className="border border-dashed border-slate-700 rounded-xl p-6 text-center hover:border-indigo-500 transition-colors cursor-pointer group">
+                        <Camera className="w-8 h-8 text-slate-600 group-hover:text-indigo-400 mx-auto mb-2 transition-colors" />
+                        <p className="text-sm text-slate-500 group-hover:text-slate-400 transition-colors">Attach photos or video (optional)</p>
+                        <p className="text-xs text-slate-600 mt-1">JPG, PNG, MP4 · Max 100MB</p>
+                    </div>
+
+                    <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full bg-rose-600 hover:bg-rose-500 text-white px-6 py-3.5 rounded-xl font-semibold text-sm transition-all active:scale-95 shadow-lg shadow-rose-600/20 flex items-center justify-center gap-2 disabled:opacity-60"
+                    >
+                        <Send className="w-4 h-4" />
+                        {loading ? 'Submitting...' : 'Submit Report'}
+                    </button>
+
+                    <p className="text-xs text-slate-600 text-center leading-relaxed">
+                        Reports are anonymous by default. Your IP address is not logged. All submissions are reviewed by a human moderator.
+                    </p>
+                </form>
+            </main>
+        </div>
+    );
+}

@@ -1,0 +1,109 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { AlertTriangle, Map, Navigation } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import Navbar from '../components/Navbar';
+
+const MapComponent = dynamic(() => import('../components/MapComponent'), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-full flex items-center justify-center bg-slate-900 animate-pulse">
+      <Map className="w-8 h-8 text-indigo-400 opacity-50" />
+    </div>
+  ),
+});
+
+interface Report {
+  id: string;
+  title: string;
+  description: string;
+  severity: number;
+  createdAt: string;
+  latitude: number;
+  longitude: number;
+  type: string;
+  status: string;
+}
+
+export default function Home() {
+  const [reports, setReports] = useState<Report[]>([]);
+
+  useEffect(() => {
+    fetch('http://localhost:3001/api/reports')
+      .then((res) => res.json())
+      .then((data) => { if (data.reports) setReports(data.reports); })
+      .catch(console.error);
+  }, []);
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-rose-500/30 font-sans">
+      <Navbar />
+
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 h-[calc(100vh-4rem)]">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 h-full">
+
+          {/* Left Side: Intelligence Feed */}
+          <div className="lg:col-span-1 flex flex-col space-y-4 h-full overflow-hidden">
+            <div className="flex items-center justify-between shrink-0">
+              <h2 className="text-lg font-semibold flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-amber-500" />
+                Live Intelligence
+              </h2>
+              <span className="text-xs bg-rose-500/10 text-rose-400 px-3 py-1 rounded-full border border-rose-500/20 font-medium">
+                {reports.length} Active
+              </span>
+            </div>
+
+            <div className="flex-1 overflow-y-auto pr-1 space-y-3 pb-4">
+              {reports.length === 0 ? (
+                <div className="text-slate-500 text-sm text-center py-8 border border-dashed border-slate-800 rounded-xl">
+                  No active reports
+                </div>
+              ) : (
+                reports.map((report) => (
+                  <div
+                    key={report.id}
+                    className="bg-slate-900/80 border border-slate-800 rounded-xl p-4 hover:border-slate-700 hover:bg-slate-800/80 transition-all group cursor-pointer shadow-sm relative overflow-hidden"
+                  >
+                    <div
+                      className={`absolute left-0 top-0 bottom-0 w-1 ${report.severity > 5 ? 'bg-rose-500' : 'bg-amber-500'}`}
+                    />
+                    <div className="flex justify-between items-start mb-2 pl-3">
+                      <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400 bg-slate-800 px-2 py-0.5 rounded-sm">
+                        {report.type.replace(/_/g, ' ')}
+                      </span>
+                      <span className="text-xs text-slate-500">
+                        {new Date(report.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </div>
+                    <h3 className="font-semibold text-slate-100 mb-1 pl-3 text-sm">{report.title}</h3>
+                    <p className="text-xs text-slate-400 line-clamp-2 mb-3 pl-3 leading-relaxed">
+                      {report.description}
+                    </p>
+                    <div className="flex items-center justify-between pl-3">
+                      <div className="flex items-center gap-1.5">
+                        <div
+                          className={`w-2 h-2 rounded-full ${report.severity > 5 ? 'bg-rose-500 animate-pulse' : 'bg-amber-500'}`}
+                        />
+                        <span className="text-xs text-slate-300 font-medium">Severity {report.severity}/10</span>
+                      </div>
+                      <span className="text-xs text-indigo-400 group-hover:text-indigo-300 transition-colors flex items-center gap-1 bg-indigo-500/10 px-2 py-1 rounded-md">
+                        Locate <Navigation className="w-3 h-3" />
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Right Side: Interactive Map */}
+          <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl h-[400px] lg:h-auto">
+            <MapComponent reports={reports} />
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

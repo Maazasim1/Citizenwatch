@@ -1,0 +1,80 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String?  @unique
+  phone     String?  @unique
+  password  String
+  role      Role     @default(CITIZEN)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  reports Report[]
+}
+
+enum Role {
+  CITIZEN
+  MODERATOR
+  LAW_ENFORCEMENT
+  ADMIN
+}
+
+model Report {
+  id          String @id @default(uuid())
+  title       String
+  description String
+  type        String
+
+  // Geospatial data
+  latitude  Float
+  longitude Float
+  // Note: in a real implementation we'd use raw PostGIS geometry types here 
+  // with Prisma's raw queries or extensions, but we'll stick to float for basic storage
+
+  severity Int? // 1-10
+  status   ReportStatus @default(PENDING)
+
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  multimedia Multimedia[]
+}
+
+enum ReportStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  ESCALATED
+}
+
+model Multimedia {
+  id        String    @id @default(uuid())
+  url       String
+  type      MediaType
+  reportId  String
+  report    Report    @relation(fields: [reportId], references: [id])
+  createdAt DateTime  @default(now())
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
