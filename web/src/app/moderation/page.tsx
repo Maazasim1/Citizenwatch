@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ShieldAlert, CheckCircle, XCircle, AlertOctagon, Clock, Eye } from 'lucide-react';
 import Link from 'next/link';
 import Navbar from '../../components/Navbar';
+import { useAuth } from '../../context/AuthContext';
 
 interface Report {
     id: string;
@@ -12,11 +13,14 @@ interface Report {
     type: string;
     status: string;
     severity: number | null;
+    severityConfidence: number | null;
     latitude: number;
     longitude: number;
     createdAt: string;
     author: { email: string | null; phone: string | null };
     multimedia: { url: string; type: string }[];
+    isDuplicate: boolean;
+    duplicateOfId: string | null;
 }
 
 const statusColors: Record<string, string> = {
@@ -27,28 +31,81 @@ const statusColors: Record<string, string> = {
 };
 
 export default function ModerationPage() {
+    const { token, user } = useAuth();
     const [reports, setReports] = useState<Report[]>([]);
     const [selected, setSelected] = useState<Report | null>(null);
     const [loading, setLoading] = useState(true);
+    // Threshold for FR-28 "low-confidence classifications flagged for review".
+    // Chosen to make the pilot demo observable with the current heuristic model.
+    const LOW_CONFIDENCE_THRESHOLD = 0.8;
+    const [moderationReason, setModerationReason] = useState('');
+    const [submitting, setSubmitting] = useState(false);
+    const [error, setError] = useState('');
+
+    const canModerate = user?.role === 'MODERATOR' || user?.role === 'ADMIN';
 
     const fetchReports = () => {
         setLoading(true);
-        fetch('http://localhost:3001/api/reports?status=PENDING')
+        if (!token || !canModerate) {
+            setReports([]);
+            setLoading(false);
+            return;
+        }
+
+        fetch(`http://localhost:3001/api/reports/queue?lowConfidenceThreshold=${LOW_CONFIDENCE_THRESHOLD}`, {
+            headers: {
+                Authorization: `Bearer ${token}`,
+            },
+        })
             .then((res) => res.json())
             .then((data) => { setReports(data.reports || []); setLoading(false); })
             .catch(() => setLoading(false));
     };
 
-    useEffect(() => { fetchReports(); }, []);
+    useEffect(() => { fetchReports(); }, [token, canModerate]);
 
     const handleAction = async (reportId: string, action: 'VERIFIED' | 'REJECTED' | 'ESCALATED') => {
-        await fetch(`http://localhost:3001/api/reports/${reportId}/moderate`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: action }),
-        });
-        setSelected(null);
-        fetchReports();
+        try {
+            setError('');
+            const trimmed = moderationReason.trim();
+            if (!trimmed) {
+                setError('Reason is required for moderation.');
+                return;
+            }
+
+            if (!token) {
+                setError('You must be signed in to moderate.');
+                return;
+            }
+
+            if (!canModerate) {
+                setError('You are not authorized to moderate.');
+                return;
+            }
+
+            setSubmitting(true);
+            const res = await fetch(`http://localhost:3001/api/reports/${reportId}/moderate`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ status: action, reason: trimmed }),
+            });
+
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data.error || 'Moderation failed');
+            }
+
+            setSelected(null);
+            setModerationReason('');
+            fetchReports();
+        } catch (e: any) {
+            setError(e?.message || 'Moderation failed');
+        } finally {
+            setSubmitting(false);
+        }
     };
 
     return (
@@ -62,7 +119,7 @@ export default function ModerationPage() {
                         <p className="text-slate-400 text-sm mt-1">Review and verify incoming citizen reports</p>
                     </div>
                     <span className="ml-auto text-sm bg-slate-800 border border-slate-700 text-slate-300 px-4 py-2 rounded-lg">
-                        {reports.filter(r => r.status === 'PENDING').length} Pending
+                        {reports.filter(r => r.status === 'PENDING').length} Pending · {reports.filter(r => r.status === 'VERIFIED' && r.severityConfidence !== null && r.severityConfidence < LOW_CONFIDENCE_THRESHOLD).length} Low-confidence verified
                     </span>
                 </div>
 
@@ -70,7 +127,15 @@ export default function ModerationPage() {
 
                     {/* Report Queue */}
                     <div className="lg:col-span-2 space-y-3">
-                        {loading ? (
+                        {!canModerate ? (
+                            <div className="text-center py-16 border border-dashed border-slate-800 rounded-2xl px-4">
+                                <CheckCircle className="w-10 h-10 text-amber-300 mx-auto mb-3 opacity-80" />
+                                <p className="text-slate-400 font-medium">Not authorized</p>
+                                <p className="text-slate-500 text-sm mt-2">
+                                    Only <span className="text-slate-200 font-semibold">Moderators</span> can review and moderate the queue.
+                                </p>
+                            </div>
+                        ) : loading ? (
                             <div className="text-slate-500 text-sm text-center py-12">Loading queue...</div>
                         ) : reports.length === 0 ? (
                             <div className="text-center py-16 border border-dashed border-slate-800 rounded-2xl">
@@ -82,15 +147,26 @@ export default function ModerationPage() {
                             reports.map((report) => (
                                 <button
                                     key={report.id}
-                                    onClick={() => setSelected(report)}
+                                    onClick={() => {
+                                        setSelected(report);
+                                        setModerationReason('');
+                                        setError('');
+                                    }}
                                     className={`w-full text-left bg-slate-900 border rounded-xl p-4 transition-all shadow-sm relative overflow-hidden ${selected?.id === report.id ? 'border-indigo-500 bg-indigo-500/5' : 'border-slate-800 hover:border-slate-700'}`}
                                 >
                                     <div className={`absolute left-0 top-0 bottom-0 w-1 ${report.severity && report.severity > 5 ? 'bg-rose-500' : 'bg-amber-500'}`} />
                                     <div className="pl-3">
                                         <div className="flex justify-between items-start mb-1">
-                                            <span className={`text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded border ${statusColors[report.status]}`}>
-                                                {report.status}
-                                            </span>
+                                            <div className="flex gap-2 items-center">
+                                                <span className={`text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded border ${statusColors[report.status]}`}>
+                                                    {report.status}
+                                                </span>
+                                                {report.isDuplicate && (
+                                                    <span className="text-[10px] font-bold uppercase tracking-widest px-2 py-0.5 rounded border text-rose-500 bg-rose-500/10 border-rose-500/20">
+                                                        DUPLICATE
+                                                    </span>
+                                                )}
+                                            </div>
                                             <span className="text-xs text-slate-500">
                                                 {new Date(report.createdAt).toLocaleDateString()}
                                             </span>
@@ -127,14 +203,43 @@ export default function ModerationPage() {
                                     </span>
                                 </div>
 
+                                {selected.isDuplicate && (
+                                    <div className="bg-rose-500/10 border border-rose-500/20 rounded-xl p-4 mb-6 flex items-start gap-3">
+                                        <ShieldAlert className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+                                        <div>
+                                            <p className="text-sm font-semibold text-rose-400">Potential Duplicate Detected</p>
+                                            <p className="text-xs text-rose-400/80 mt-1">
+                                                This report was submitted within 15 minutes and 200 meters of an existing report (ID: {selected.duplicateOfId}). Review carefully before verifying.
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
+
                                 <div className="grid grid-cols-2 gap-4 mb-6">
                                     <div className="bg-slate-800/50 rounded-xl p-3">
                                         <p className="text-xs text-slate-500 mb-1">Crime Type</p>
                                         <p className="text-sm font-medium text-slate-200">{selected.type.replace(/_/g, ' ')}</p>
                                     </div>
                                     <div className="bg-slate-800/50 rounded-xl p-3">
-                                        <p className="text-xs text-slate-500 mb-1">AI Severity Score</p>
-                                        <p className="text-sm font-medium text-slate-200">{selected.severity ?? 'Unscored'} / 10</p>
+                                        <p className="text-xs text-slate-500 mb-1">AI Severity</p>
+                                        <p className="text-sm font-medium text-slate-200">
+                                            {selected.severity === null ? 'Unscored' : `${selected.severity} / 10`}
+                                        </p>
+
+                                        <p className="text-xs text-slate-500 mt-3 mb-1">Confidence</p>
+                                        <p className="text-sm font-medium text-slate-200">
+                                            {selected.severityConfidence === null
+                                                ? 'Unscored'
+                                                : `${Math.round((selected.severityConfidence ?? 0) * 100)}%`}
+                                        </p>
+
+                                        {selected.status === 'VERIFIED' &&
+                                        selected.severityConfidence !== null &&
+                                        selected.severityConfidence < LOW_CONFIDENCE_THRESHOLD ? (
+                                            <p className="text-xs text-amber-400 mt-2 font-semibold">
+                                                Low confidence: review recommended
+                                            </p>
+                                        ) : null}
                                     </div>
                                     <div className="bg-slate-800/50 rounded-xl p-3">
                                         <p className="text-xs text-slate-500 mb-1">Location</p>
@@ -174,26 +279,48 @@ export default function ModerationPage() {
                                 )}
 
                                 {/* Action Buttons */}
-                                {selected.status === 'PENDING' && (
-                                    <div className="flex gap-3 pt-4 border-t border-slate-800">
-                                        <button
-                                            onClick={() => handleAction(selected.id, 'VERIFIED')}
-                                            className="flex-1 flex items-center justify-center gap-2 bg-green-600 hover:bg-green-500 text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-all active:scale-95 shadow-lg shadow-green-600/20"
-                                        >
-                                            <CheckCircle className="w-4 h-4" /> Approve
-                                        </button>
-                                        <button
-                                            onClick={() => handleAction(selected.id, 'ESCALATED')}
-                                            className="flex-1 flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-500 text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-all active:scale-95 shadow-lg shadow-purple-600/20"
-                                        >
-                                            <AlertOctagon className="w-4 h-4" /> Escalate
-                                        </button>
-                                        <button
-                                            onClick={() => handleAction(selected.id, 'REJECTED')}
-                                            className="flex-1 flex items-center justify-center gap-2 bg-slate-700 hover:bg-red-700 text-slate-200 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-all active:scale-95"
-                                        >
-                                            <XCircle className="w-4 h-4" /> Reject
-                                        </button>
+                                {(selected.status === 'PENDING' || (selected.status === 'VERIFIED' && (selected.severityConfidence ?? 1) < LOW_CONFIDENCE_THRESHOLD)) && (
+                                    <div className="pt-4 border-t border-slate-800">
+                                        <label className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-2 block">
+                                            Moderator Reason
+                                        </label>
+                                        <textarea
+                                            value={moderationReason}
+                                            onChange={(e) => setModerationReason(e.target.value)}
+                                            placeholder="Add a short reason note for audit trail..."
+                                            rows={3}
+                                            className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-600 focus:outline-none focus:border-indigo-500 transition-colors resize-none"
+                                        />
+
+                                        {error ? (
+                                            <div className="mt-3 bg-red-500/10 border border-red-500/20 text-red-400 text-sm rounded-xl px-4 py-3">
+                                                {error}
+                                            </div>
+                                        ) : null}
+
+                                        <div className="flex gap-3 pt-4">
+                                            <button
+                                                onClick={() => handleAction(selected.id, 'VERIFIED')}
+                                                disabled={submitting || !moderationReason.trim()}
+                                                className="flex-1 flex items-center justify-center gap-2 bg-green-600 hover:bg-green-500 text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-all active:scale-95 shadow-lg shadow-green-600/20"
+                                            >
+                                                <CheckCircle className="w-4 h-4" /> Approve
+                                            </button>
+                                            <button
+                                                onClick={() => handleAction(selected.id, 'ESCALATED')}
+                                                disabled={submitting || !moderationReason.trim()}
+                                                className="flex-1 flex items-center justify-center gap-2 bg-purple-600 hover:bg-purple-500 text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-all active:scale-95 shadow-lg shadow-purple-600/20"
+                                            >
+                                                <AlertOctagon className="w-4 h-4" /> Escalate
+                                            </button>
+                                            <button
+                                                onClick={() => handleAction(selected.id, 'REJECTED')}
+                                                disabled={submitting || !moderationReason.trim()}
+                                                className="flex-1 flex items-center justify-center gap-2 bg-slate-700 hover:bg-red-700 text-slate-200 hover:text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition-all active:scale-95"
+                                            >
+                                                <XCircle className="w-4 h-4" /> Reject
+                                            </button>
+                                        </div>
                                     </div>
                                 )}
                             </div>

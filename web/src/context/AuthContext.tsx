@@ -13,8 +13,9 @@ interface AuthContextType {
     user: User | null;
     token: string | null;
     loading: boolean;
-    login: (credentials: { email?: string; phone?: string; password: string }) => Promise<{ error?: string }>;
-    register: (data: { email?: string; phone?: string; password: string }) => Promise<{ error?: string }>;
+    login: (credentials: { email?: string; phone?: string; password: string }) => Promise<{ error?: string, requiresOtp?: boolean, userId?: string }>;
+    register: (data: { email?: string; phone?: string; password: string }) => Promise<{ error?: string, requiresOtp?: boolean, userId?: string }>;
+    verifyOtp: (data: { userId: string; otpCode: string }) => Promise<{ error?: string }>;
     logout: () => void;
 }
 
@@ -45,6 +46,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             });
             const data = await res.json();
             if (!res.ok) return { error: data.error || 'Login failed' };
+            
+            if (data.requiresOtp) {
+                return { requiresOtp: true, userId: data.userId };
+            }
+
             localStorage.setItem('sc_token', data.token);
             localStorage.setItem('sc_user', JSON.stringify(data.user));
             setToken(data.token);
@@ -64,8 +70,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             });
             const data = await res.json();
             if (!res.ok) return { error: data.error || 'Registration failed' };
-            // Auto-login after register
+            
+            if (data.requiresOtp) {
+                return { requiresOtp: true, userId: data.userId };
+            }
+            
             return login(credentials);
+        } catch {
+            return { error: 'Network error. Please try again.' };
+        }
+    };
+
+    const verifyOtp = async ({ userId, otpCode }: { userId: string, otpCode: string }) => {
+        try {
+            const res = await fetch('http://localhost:3001/api/auth/verify-otp', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId, otpCode }),
+            });
+            const data = await res.json();
+            if (!res.ok) return { error: data.error || 'Verification failed' };
+
+            localStorage.setItem('sc_token', data.token);
+            localStorage.setItem('sc_user', JSON.stringify(data.user));
+            setToken(data.token);
+            setUser(data.user);
+            return {};
         } catch {
             return { error: 'Network error. Please try again.' };
         }
@@ -79,7 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     return (
-        <AuthContext.Provider value={{ user, token, loading, login, register, logout }}>
+        <AuthContext.Provider value={{ user, token, loading, login, register, verifyOtp, logout }}>
             {children}
         </AuthContext.Provider>
     );

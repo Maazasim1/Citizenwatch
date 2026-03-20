@@ -2,14 +2,26 @@ import express, { Express, Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
+import fs from 'fs';
+import path from 'path';
 
 import authRoutes from './routes/auth';
 import reportRoutes from './routes/reports';
+import hotspotRoutes from './routes/hotspots';
+import routeRoutes from './routes/routes';
+import geocodeRoutes from './routes/geocode';
+import notificationRoutes from './routes/notifications';
 
 dotenv.config();
 
 const app: Express = express();
 const port = process.env.PORT || 3001;
+
+// Local pilot storage for uploaded media.
+// PRD calls for S3-compatible object storage later; for now we serve files from ./uploads.
+const uploadDir = path.join(process.cwd(), 'uploads');
+fs.mkdirSync(uploadDir, { recursive: true });
+app.use('/uploads', express.static(uploadDir));
 
 // Initialize Prisma
 export const prisma = new PrismaClient();
@@ -21,6 +33,10 @@ app.use(express.json());
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/reports', reportRoutes);
+app.use('/api/hotspots', hotspotRoutes);
+app.use('/api/routes', routeRoutes);
+app.use('/api/geocode', geocodeRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // Basic health check route
 app.get('/health', (req: Request, res: Response) => {

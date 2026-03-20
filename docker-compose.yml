@@ -4,7 +4,8 @@ services:
   db:
     image: postgis/postgis:15-3.4
     ports:
-      - "5432:5432"
+      # Avoid clashing with any local Postgres already bound to 5432 on the host.
+      - "5433:5432"
     environment:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password

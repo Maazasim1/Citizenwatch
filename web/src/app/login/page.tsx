@@ -7,26 +7,45 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 export default function LoginPage() {
-    const { login } = useAuth();
+    const { login, register, verifyOtp } = useAuth();
     const router = useRouter();
     const [tab, setTab] = useState<'login' | 'register'>('login');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
+    
+    // OTP State
+    const [otpStep, setOtpStep] = useState(false);
+    const [otpCode, setOtpCode] = useState('');
+    const [userId, setUserId] = useState('');
+
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
-
-    const { register } = useAuth();
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         setError('');
         setLoading(true);
+
+        if (otpStep) {
+            const result = await verifyOtp({ userId, otpCode });
+            setLoading(false);
+            if (result.error) {
+                setError(result.error);
+            } else {
+                router.push('/');
+            }
+            return;
+        }
+
         const fn = tab === 'login' ? login : register;
         const result = await fn({ email, password });
         setLoading(false);
         if (result.error) {
             setError(result.error);
+        } else if (result.requiresOtp) {
+            setUserId(result.userId!);
+            setOtpStep(true);
         } else {
             router.push('/');
         }
@@ -69,6 +88,44 @@ export default function LoginPage() {
                             Register
                         </button>
                     </div>
+
+                    {otpStep ? (
+                        <form onSubmit={handleSubmit} className="space-y-4">
+                            <div>
+                                <label className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-1.5 block text-center">
+                                    Enter 6-Digit Verification Code
+                                </label>
+                                <p className="text-center text-sm text-slate-500 mb-4 cursor-pointer" onClick={() => setOtpStep(false)}>
+                                    Sent to {email}. <span className="text-indigo-400 hover:underline">Change?</span>
+                                </p>
+                                <input
+                                    type="text"
+                                    maxLength={6}
+                                    value={otpCode}
+                                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
+                                    placeholder="000000"
+                                    required
+                                    className="w-full text-center text-2xl tracking-[0.5em] bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-slate-100 placeholder-slate-700 focus:outline-none focus:border-indigo-500 transition-colors"
+                                />
+                            </div>
+
+                            {error && (
+                                <div className="bg-red-500/10 border border-red-500/20 text-red-400 text-sm rounded-xl px-4 py-3">
+                                    {error}
+                                </div>
+                            )}
+
+                            <button
+                                type="submit"
+                                disabled={loading || otpCode.length !== 6}
+                                className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-3 rounded-xl font-semibold text-sm transition-all active:scale-95 shadow-lg shadow-indigo-600/20 flex items-center justify-center gap-2 disabled:opacity-60"
+                            >
+                                {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+                                Verify Account
+                            </button>
+                        </form>
+
+                    ) : (
 
                     <form onSubmit={handleSubmit} className="space-y-4">
                         {/* Email */}
@@ -128,6 +185,7 @@ export default function LoginPage() {
                             {tab === 'login' ? 'Sign In' : 'Create Account'}
                         </button>
                     </form>
+                    )}
 
                     {/* Divider */}
                     <div className="flex items-center gap-3 my-5">

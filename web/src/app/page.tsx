@@ -28,13 +28,16 @@ interface Report {
 
 export default function Home() {
   const [reports, setReports] = useState<Report[]>([]);
+  const [timeRange, setTimeRange] = useState('24h');
+  const [crimeType, setCrimeType] = useState('');
+  const [activeLocation, setActiveLocation] = useState<[number, number] | null>(null);
 
   useEffect(() => {
-    fetch('http://localhost:3001/api/reports')
+    fetch(`http://localhost:3001/api/reports?timeRange=${timeRange}&type=${crimeType}`)
       .then((res) => res.json())
       .then((data) => { if (data.reports) setReports(data.reports); })
       .catch(console.error);
-  }, []);
+  }, [timeRange, crimeType]);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-rose-500/30 font-sans">
@@ -45,7 +48,7 @@ export default function Home() {
 
           {/* Left Side: Intelligence Feed */}
           <div className="lg:col-span-1 flex flex-col space-y-4 h-full overflow-hidden">
-            <div className="flex items-center justify-between shrink-0">
+            <div className="flex items-center justify-between shrink-0 mb-2">
               <h2 className="text-lg font-semibold flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5 text-amber-500" />
                 Live Intelligence
@@ -53,6 +56,30 @@ export default function Home() {
               <span className="text-xs bg-rose-500/10 text-rose-400 px-3 py-1 rounded-full border border-rose-500/20 font-medium">
                 {reports.length} Active
               </span>
+            </div>
+
+            <div className="flex gap-2 shrink-0 pb-2 border-b border-slate-800">
+              <select 
+                value={timeRange} onChange={e => setTimeRange(e.target.value)}
+                className="bg-slate-900 border border-slate-800 text-slate-300 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-indigo-500"
+              >
+                <option value="24h">Last 24 Hours</option>
+                <option value="7d">Last 7 Days</option>
+                <option value="30d">Last 30 Days</option>
+                <option value="all">All Time</option>
+              </select>
+              <select 
+                value={crimeType} onChange={e => setCrimeType(e.target.value)}
+                className="bg-slate-900 border border-slate-800 text-slate-300 text-xs rounded-lg px-2 py-1.5 focus:outline-none focus:border-indigo-500 flex-1"
+              >
+                <option value="">All Incident Types</option>
+                <option value="ARMED_ROBBERY">Armed Robbery</option>
+                <option value="VEHICLE_CRIME">Vehicle Crime</option>
+                <option value="VANDALISM">Vandalism</option>
+                <option value="ASSAULT">Assault</option>
+                <option value="THEFT">Theft</option>
+                <option value="OTHER">Other</option>
+              </select>
             </div>
 
             <div className="flex-1 overflow-y-auto pr-1 space-y-3 pb-4">
@@ -88,9 +115,12 @@ export default function Home() {
                         />
                         <span className="text-xs text-slate-300 font-medium">Severity {report.severity}/10</span>
                       </div>
-                      <span className="text-xs text-indigo-400 group-hover:text-indigo-300 transition-colors flex items-center gap-1 bg-indigo-500/10 px-2 py-1 rounded-md">
+                      <button 
+                        onClick={(e) => { e.stopPropagation(); setActiveLocation([report.latitude, report.longitude]); }}
+                        className="text-xs text-indigo-400 hover:text-indigo-300 transition-colors flex items-center gap-1 bg-indigo-500/10 px-2 py-1 rounded-md"
+                      >
                         Locate <Navigation className="w-3 h-3" />
-                      </span>
+                      </button>
                     </div>
                   </div>
                 ))
@@ -99,8 +129,16 @@ export default function Home() {
           </div>
 
           {/* Right Side: Interactive Map */}
-          <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl h-[400px] lg:h-auto">
-            <MapComponent reports={reports} />
+          <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl h-[400px] lg:h-auto relative">
+            {activeLocation && (
+              <button
+                onClick={() => setActiveLocation(null)}
+                className="absolute top-4 right-4 z-[1000] bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg text-sm transition-colors shadow-lg border border-slate-700"
+              >
+                Clear Focus
+              </button>
+            )}
+            <MapComponent reports={reports} activeLocation={activeLocation} />
           </div>
         </div>
       </main>

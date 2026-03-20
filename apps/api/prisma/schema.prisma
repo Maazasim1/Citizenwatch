@@ -24,7 +24,14 @@ model User {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  otpCode      String?
+  otpExpiresAt DateTime?
+  otpVerified  Boolean  @default(false)
+
   reports Report[]
+  moderationAudits ModerationAudit[]
+  sessions Session[]
+  notifications Notification[]
 }
 
 enum Role {
@@ -46,7 +53,8 @@ model Report {
   // Note: in a real implementation we'd use raw PostGIS geometry types here 
   // with Prisma's raw queries or extensions, but we'll stick to float for basic storage
 
-  severity Int? // 1-10
+  severity Int? // 1-10 (assigned when status becomes VERIFIED)
+  severityConfidence Float? // model confidence 0-1 for the assigned severity
   status   ReportStatus @default(PENDING)
 
   authorId String
@@ -56,6 +64,14 @@ model Report {
   updatedAt DateTime @updatedAt
 
   multimedia Multimedia[]
+
+  isDuplicate   Boolean @default(false)
+  duplicateOfId String?
+  duplicateOf   Report?  @relation("DuplicateReports", fields: [duplicateOfId], references: [id])
+  duplicates    Report[] @relation("DuplicateReports")
+
+  moderationAudits ModerationAudit[]
+  notifications Notification[]
 }
 
 enum ReportStatus {
@@ -74,7 +90,56 @@ model Multimedia {
   createdAt DateTime  @default(now())
 }
 
+model ModerationAudit {
+  id        String @id @default(uuid())
+
+  reportId  String
+  report    Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  actorId   String
+  actor     User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  // The report status that resulted from the moderation action.
+  actionStatus ReportStatus
+
+  // PRD requires a mandatory reason note for each moderation decision.
+  reason String
+
+  createdAt DateTime @default(now())
+}
+
+model Session {
+  id String @id @default(uuid())
+
+  // Stored token identifier ("jti") so we can invalidate sessions on logout.
+  tokenId String @unique
+
+  userId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  lastActivityAt DateTime @default(now())
+  revokedAt DateTime?
+}
+
 enum MediaType {
   IMAGE
   VIDEO
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reportId  String?
+  report    Report?  @relation(fields: [reportId], references: [id], onDelete: SetNull)
+  message   String
+  type      NotificationType @default(GENERAL)
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+enum NotificationType {
+  STATUS_UPDATE
+  GENERAL
 }

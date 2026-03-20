@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { MapContainer, TileLayer, CircleMarker, Popup } from 'react-leaflet';
+import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 
 interface Report {
@@ -18,9 +18,20 @@ interface Report {
 
 interface MapComponentProps {
     reports: Report[];
+    activeLocation?: [number, number] | null;
 }
 
-export default function MapComponent({ reports }: MapComponentProps) {
+function MapFlyTo({ activeLocation }: { activeLocation?: [number, number] | null }) {
+    const map = useMap();
+    useEffect(() => {
+        if (activeLocation) {
+            map.flyTo(activeLocation, 16, { animate: true, duration: 1.5 });
+        }
+    }, [activeLocation, map]);
+    return null;
+}
+
+export default function MapComponent({ reports, activeLocation }: MapComponentProps) {
     // Karachi center coords
     const center: [number, number] = [24.8607, 67.0011];
 
@@ -41,6 +52,7 @@ export default function MapComponent({ reports }: MapComponentProps) {
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
                 url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
             />
+            <MapFlyTo activeLocation={activeLocation} />
             {reports.map((report) => (
                 <CircleMarker
                     key={report.id}

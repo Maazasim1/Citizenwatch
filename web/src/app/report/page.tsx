@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ShieldAlert, MapPin, Camera, Send, CheckCircle } from 'lucide-react';
+import { MapPin, Camera, Send, CheckCircle } from 'lucide-react';
 import Link from 'next/link';
 import Navbar from '../../components/Navbar';
 
@@ -16,6 +16,7 @@ const crimeTypes = [
 
 export default function ReportPage() {
     const [form, setForm] = useState({ title: '', description: '', type: '', latitude: '', longitude: '' });
+    const [mediaFiles, setMediaFiles] = useState<File[]>([]);
     const [submitted, setSubmitted] = useState(false);
     const [locating, setLocating] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -39,16 +40,19 @@ export default function ReportPage() {
         e.preventDefault();
         setLoading(true);
         try {
+            const fd = new FormData();
+            fd.append('title', form.title);
+            fd.append('description', form.description);
+            fd.append('type', form.type);
+            fd.append('latitude', form.latitude);
+            fd.append('longitude', form.longitude);
+            for (const f of mediaFiles) {
+                fd.append('media', f);
+            }
+
             const res = await fetch('http://localhost:3001/api/reports/anonymous', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    title: form.title,
-                    description: form.description,
-                    type: form.type,
-                    latitude: parseFloat(form.latitude),
-                    longitude: parseFloat(form.longitude),
-                }),
+                body: fd,
             });
             if (res.ok) setSubmitted(true);
         } catch {
@@ -164,9 +168,28 @@ export default function ReportPage() {
 
                     {/* Evidence Upload placeholder */}
                     <div className="border border-dashed border-slate-700 rounded-xl p-6 text-center hover:border-indigo-500 transition-colors cursor-pointer group">
-                        <Camera className="w-8 h-8 text-slate-600 group-hover:text-indigo-400 mx-auto mb-2 transition-colors" />
-                        <p className="text-sm text-slate-500 group-hover:text-slate-400 transition-colors">Attach photos or video (optional)</p>
-                        <p className="text-xs text-slate-600 mt-1">JPG, PNG, MP4 · Max 100MB</p>
+                        <label className="block cursor-pointer">
+                            <Camera className="w-8 h-8 text-slate-600 group-hover:text-indigo-400 mx-auto mb-2 transition-colors" />
+                            <p className="text-sm text-slate-500 group-hover:text-slate-400 transition-colors">Attach photos or video (optional)</p>
+                            <p className="text-xs text-slate-600 mt-1">JPG, PNG, MP4 · Max 100MB per file</p>
+
+                            <input
+                                type="file"
+                                accept="image/*,video/*"
+                                multiple
+                                className="hidden"
+                                onChange={(e) => {
+                                    const list = e.target.files ? Array.from(e.target.files) : [];
+                                    setMediaFiles(list);
+                                }}
+                            />
+                        </label>
+
+                        {mediaFiles.length > 0 ? (
+                            <div className="mt-3 text-xs text-slate-400">
+                                {mediaFiles.length} file(s) selected
+                            </div>
+                        ) : null}
                     </div>
 
                     <button
